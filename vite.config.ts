@@ -10,9 +10,10 @@ export default defineConfig(({mode}) => {
 
   return {
     plugins: [react(), tailwindcss()],
+    worker: { format: 'es' },
     optimizeDeps: {
       noDiscovery: true,
-      include: ['react', 'react-dom', 'react-dom/client', 'react/jsx-runtime', 'react/jsx-dev-runtime'],
+      include: ['react', 'react-dom', 'react-dom/client', 'react/jsx-runtime', 'react/jsx-dev-runtime', 'exceljs', 'jszip', '@univerjs/presets', '@univerjs/preset-sheets-core', '@univerjs/engine-formula', 'rxjs'],
     },
     resolve: {
       alias: {

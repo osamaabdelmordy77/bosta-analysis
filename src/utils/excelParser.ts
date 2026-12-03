@@ -183,6 +183,54 @@ export interface ParseResult {
   };
 }
 
+type SourceRow = ParseResult['sourceSheets'][number]['rows'][number];
+
+// Read raw values directly from SheetJS's dense rows. Unlike sheet_to_json over
+// the entire used range, this does not allocate rows for an inflated blank tail.
+// The conversion rules deliberately match header: 1, raw: true, defval: null.
+function readDenseSourceRows(
+  sheet: Array<Array<XLSX.CellObject | undefined> | undefined>,
+  range: XLSX.Range,
+  headerIndex: number,
+  columnCount: number,
+): SourceRow[] {
+  const rows: SourceRow[] = [];
+  const lastRow = Math.min(range.e.r, sheet.length - 1);
+  for (let rowIndex = range.s.r + headerIndex + 1; rowIndex <= lastRow; rowIndex++) {
+    const cells = sheet[rowIndex];
+    if (!cells) continue;
+    const values: unknown[] = [];
+    let hasValue = false;
+    for (let column = range.s.c; column <= range.e.c; column++) {
+      const cell = cells[column];
+      const outputColumn = column - range.s.c;
+      if (!cell || cell.t === undefined) {
+        values[outputColumn] = null;
+        continue;
+      }
+      let value: XLSX.CellObject['v'] | null = cell.v;
+      switch (cell.t) {
+        case 'z':
+          if (value != null) continue;
+          break;
+        case 'e':
+          value = null;
+          break;
+        case 's': case 'd': case 'b': case 'n':
+          break;
+        default:
+          throw new Error(`unrecognized type ${cell.t}`);
+      }
+      values[outputColumn] = value == null ? null : value;
+      if (value != null && value !== '') hasValue = true;
+    }
+    if (!hasValue) continue;
+    for (let column = values.length; column < columnCount; column++) values[column] = null;
+    rows.push({ sourceRowNumber: rowIndex - range.s.r + 1, values });
+  }
+  return rows;
+}
+
 export function parseExcelBuffer(
   buffer: ArrayBuffer,
   fileId: string,
@@ -192,7 +240,12 @@ export function parseExcelBuffer(
   options: { includeDashboardRecords?: boolean } = {},
 ): ParseResult {
   const includeDashboardRecords = options.includeDashboardRecords !== false;
-  const wb = XLSX.read(new Uint8Array(buffer), { type: 'array', cellDates: false, dense: true });
+  // Only raw cell values are consumed below. Avoid computing formatted text and
+  // rich-text HTML for every cell, but keep formula parsing: SheetJS uses it to
+  // retain the existing raw-value behaviour of formulas without cached results.
+  const wb = XLSX.read(new Uint8Array(buffer), {
+    type: 'array', cellDates: false, dense: true, cellText: false, cellHTML: false,
+  });
   const dateSystem: '1900' | '1904' = wb.Workbook?.WBProps?.date1904 ? '1904' : '1900';
 
   const [y, m, d] = shipmentDate.split('-');
@@ -200,11 +253,21 @@ export function parseExcelBuffer(
 
   const sheetsData = wb.SheetNames.map((name, sheetIndex) => {
     const ws = wb.Sheets[name];
+    const range = ws['!ref'] ? XLSX.utils.decode_range(ws['!ref']) : undefined;
+    // SheetJS >= 0.19 stores dense rows in !data; earlier releases used the
+    // worksheet array itself. Keep the bounded extraction path for both shapes.
+    const denseRows = Array.isArray(ws) ? ws : ws['!data'];
+    const dense = Array.isArray(denseRows);
     const aoa: unknown[][] = XLSX.utils.sheet_to_json(ws, {
       header: 1,
       raw: true,
       defval: null,
       blankrows: true,
+      // Header detection only inspects the first 15 rows. Keep the legacy path
+      // for non-dense formats, whose full conversion is still needed below.
+      ...(dense && range ? {
+        range: { s: range.s, e: { r: Math.min(range.e.r, range.s.r + 14), c: range.e.c } },
+      } : {}),
     });
 
     // Find header row (within top 15 rows, the one with the most filled strings)
@@ -219,11 +282,13 @@ export function parseExcelBuffer(
     }
 
     const rawHdr = (aoa[hi] || []) as unknown[];
-    const rawRows = aoa.slice(hi + 1);
-    const worksheetColumnCount = ws['!ref'] ? XLSX.utils.decode_range(ws['!ref']).e.c + 1 : 0;
+    const rawRows = dense ? [] : aoa.slice(hi + 1);
+    const worksheetColumnCount = range ? range.e.c + 1 : 0;
     const dataColumnCount = rawRows.reduce((maximum, row) => Math.max(maximum, row.length), 0);
     const ncol = Math.max(rawHdr.length, worksheetColumnCount, dataColumnCount);
-    const sourceRows = rawRows
+    const sourceRows = dense && range
+      ? readDenseSourceRows(denseRows, range, hi, ncol)
+      : rawRows
       .map((values, index) => {
         for (let column = values.length; column < ncol; column++) values[column] = null;
         return { sourceRowNumber: hi + index + 2, values };
@@ -280,6 +345,7 @@ export function parseExcelBuffer(
 
   const records: ShipmentRecord[] = [];
   const seenTrackingInFile = new Set<string>();
+  let trackingNumberFormat: Intl.NumberFormat | undefined;
   let totalRowsRead = 0;
   let validShipments = 0;
   let duplicatesRemoved = 0;
@@ -310,14 +376,16 @@ export function parseExcelBuffer(
 
     for (let rIdx = 0; rIdx < sh.rows.length; rIdx++) {
       const row = sh.rows[rIdx];
-      if (!row || row.every((c) => c == null || c === '')) continue;
+      // Source extraction already removed empty rows, so an additional
+      // non-empty check is unnecessary before validating its tracking value.
+      if (!row) continue;
       totalRowsRead++;
 
       let trackingStr: string | null = null;
       if (ti >= 0) {
         const tv = row[ti];
         trackingStr = typeof tv === 'number'
-          ? tv.toLocaleString('fullwide', { useGrouping: false })
+          ? (trackingNumberFormat ??= new Intl.NumberFormat('fullwide', { useGrouping: false })).format(tv)
           : cleanValue(tv);
 
         if (!trackingStr) {

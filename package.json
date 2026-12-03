@@ -11,36 +11,56 @@
     "lint": "tsc --noEmit",
     "benchmark:imports": "node --import tsx scripts/import-benchmark.mjs",
     "benchmark:import-pipeline": "node scripts/import-pipeline-benchmark.mjs",
+    "bridge:convert": "node --import tsx scripts/bridge-convert.mjs",
+    "benchmark:bridge": "node --import tsx scripts/benchmark-bridge.mjs",
+    "verify:bridge": "node --import tsx scripts/verify-bridge-index.mjs && node --import tsx scripts/verify-bridge-file.mjs",
+    "verify:excel-reader": "node --expose-gc --import tsx scripts/verify-excel-parser-performance.mjs",
+    "verify:excel-workbook": "node --import tsx scripts/verify-excel-workbook.mjs",
+    "verify:excel-formulas": "node --import tsx scripts/verify-excel-formulas.mjs",
+    "verify:excel-ui": "node --import tsx scripts/verify-excel-ui.mjs",
     "verify:excel-dates": "node --import tsx scripts/verify-excel-dates.mjs",
     "verify:analytics": "node --import tsx scripts/verify-analytics.mjs",
     "verify:receive-volume": "node --import tsx scripts/verify-receive-volume.mjs",
     "verify:sort-areas": "node --import tsx scripts/verify-sort-areas.mjs",
     "verify:loading-manifest": "node --import tsx scripts/verify-loading-manifest.mjs"
   },
+  "overrides": {
+    "exceljs": {
+      "uuid": "11.1.1"
+    }
+  },
   "dependencies": {
     "@google/genai": "^2.4.0",
     "@tailwindcss/vite": "^4.3.3",
+    "@univerjs/core": "1.6.2",
+    "@univerjs/engine-formula": "1.6.2",
+    "@univerjs/preset-sheets-core": "1.6.2",
+    "@univerjs/presets": "1.6.2",
     "@vitejs/plugin-react": "^6.1.1",
     "chart.js": "^4.6.1",
     "dotenv": "^17.2.3",
+    "exceljs": "4.4.0",
     "express": "^4.21.2",
+    "jszip": "3.10.1",
     "lucide-react": "^0.546.0",
     "motion": "^12.23.24",
     "react": "^19.0.1",
     "react-chartjs-2": "^5.3.1",
     "react-dom": "^19.0.1",
+    "rxjs": "7.8.2",
     "vite": "^8.3.0",
-    "xlsx": "^0.18.5"
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
   },
   "devDependencies": {
+    "@types/express": "^4.17.21",
     "@types/node": "^22.14.0",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "autoprefixer": "^10.4.21",
     "esbuild": "^0.28.0",
+    "playwright": "1.65.2",
     "tailwindcss": "^4.3.3",
     "tsx": "^4.21.0",
-    "typescript": "^7.0.2",
-    "@types/express": "^4.17.21"
+    "typescript": "^7.0.2"
   }
 }

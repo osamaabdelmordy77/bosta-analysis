@@ -87,8 +87,10 @@ import {
   X,
 } from 'lucide-react';
 
+const ExcelWorkbookPage = React.lazy(() => import('./pages/ExcelWorkbookPage'));
+
 type WorkspacePage = 'Dashboard' | 'Receive' | 'Sort' | 'Transfer' | 'Loading' | 'Communication' | 'Users' | 'Roles & Permissions';
-type WorkspaceTab = 'Sheets' | 'Live' | 'Mails' | 'Smart Sticker No.' | 'Bridge Sheet' | 'CARS' | 'Loading Check' | 'Miss Scan' | 'Sorting Volume' | 'Time Analysis' | 'Removed Seals' | 'Seal Logs' | 'mainfest' | 'Wrong Shipments';
+type WorkspaceTab = 'Sheets' | 'Live' | 'Mails' | 'Smart Sticker No.' | 'Bridge Sheet' | 'Excel Editor' | 'CARS' | 'Loading Check' | 'Miss Scan' | 'Sorting Volume' | 'Time Analysis' | 'Removed Seals' | 'Seal Logs' | 'mainfest' | 'Wrong Shipments';
 type AccessLoadState = 'idle' | 'loading' | 'ready' | 'forbidden' | 'error';
 type PageFilters = Record<WorkspacePage, Record<'Sheets' | 'Live', FilterState>>;
 
@@ -200,7 +202,9 @@ export default function App() {
     Users: 'Live',
     'Roles & Permissions': 'Live',
   });
-  const pageTabRefs = useRef<Record<WorkspaceTab, HTMLButtonElement | null>>({ Sheets: null, Live: null, Mails: null, 'Smart Sticker No.': null, 'Bridge Sheet': null, CARS: null, 'Loading Check': null, 'Miss Scan': null, 'Sorting Volume': null, 'Time Analysis': null, 'Removed Seals': null, 'Seal Logs': null, mainfest: null, 'Wrong Shipments': null });
+  const pageTabRefs = useRef<Record<WorkspaceTab, HTMLButtonElement | null>>({ Sheets: null, Live: null, Mails: null, 'Smart Sticker No.': null, 'Bridge Sheet': null, 'Excel Editor': null, CARS: null, 'Loading Check': null, 'Miss Scan': null, 'Sorting Volume': null, 'Time Analysis': null, 'Removed Seals': null, 'Seal Logs': null, mainfest: null, 'Wrong Shipments': null });
+  const localSheetDirtyRef = useRef(false);
+  const handleLocalSheetDirtyChange = useCallback((dirty: boolean) => { localSheetDirtyRef.current = dirty; }, []);
   const [accessFiltersByPage, setAccessFiltersByPage] = useState<Record<'Users' | 'Roles & Permissions', Record<string, string>>>({
     Users: { role: '', status: '' },
     'Roles & Permissions': { group: '', scope: '' },
@@ -240,7 +244,7 @@ export default function App() {
     'Roles & Permissions': '',
   });
   const activeTab = pageTabs[activePage];
-  const filterTab = activeTab === 'Bridge Sheet' || activeTab === 'Mails' || activeTab === 'Smart Sticker No.' || activeTab === 'CARS' || activeTab === 'Loading Check' || activeTab === 'Miss Scan' || activeTab === 'Sorting Volume' || activeTab === 'Time Analysis'
+  const filterTab = activeTab === 'Bridge Sheet' || activeTab === 'Excel Editor' || activeTab === 'Mails' || activeTab === 'Smart Sticker No.' || activeTab === 'CARS' || activeTab === 'Loading Check' || activeTab === 'Miss Scan' || activeTab === 'Sorting Volume' || activeTab === 'Time Analysis'
     || activeTab === 'Removed Seals' || activeTab === 'Seal Logs' || activeTab === 'mainfest' || activeTab === 'Wrong Shipments' ? 'Sheets' : activeTab;
   const activeRoleSlug = activeOrganization?.role?.slug || '';
   const canManageImports = Boolean(currentUser?.is_system_administrator || ['organization-admin', 'data-manager'].includes(activeRoleSlug));
@@ -250,8 +254,8 @@ export default function App() {
   const canManageAllData = canManageImports;
   const canViewMissScan = Boolean(currentUser?.is_system_administrator || ['organization-admin', 'data-manager', 'analyst', 'auditor'].includes(activeOrganization?.role?.slug || ''));
   const availableTabs: WorkspaceTab[] = activePage === 'Communication' ? ['Mails', 'Smart Sticker No.']
-    : activePage === 'Receive' && canViewMissScan ? ['Sheets', 'Live', 'Wrong Shipments', 'Bridge Sheet']
-    : activePage === 'Receive' ? ['Sheets', 'Live', 'Bridge Sheet']
+    : activePage === 'Receive' && canViewMissScan ? ['Sheets', 'Live', 'Wrong Shipments', 'Bridge Sheet', 'Excel Editor']
+    : activePage === 'Receive' ? ['Sheets', 'Live', 'Bridge Sheet', 'Excel Editor']
     : activePage === 'Sort' && canViewMissScan ? ['Sheets', 'Live', 'Sorting Volume']
     : activePage === 'Loading' ? ['Sheets', 'Live', 'CARS', 'Loading Check', 'mainfest']
     : activePage === 'Transfer' && canViewMissScan ? ['Sheets', 'Live', 'Miss Scan', 'Time Analysis', 'Removed Seals', 'Seal Logs'] : ['Sheets', 'Live'];
@@ -520,6 +524,9 @@ export default function App() {
   };
 
   const handleLogout = async () => {
+    if (activePage === 'Receive' && ['Excel Editor', 'Bridge Sheet'].includes(activeTab) && localSheetDirtyRef.current) {
+      if (!window.confirm('توجد تعديلات في الورقة المحلية لم تُصدَّر. تسجيل الخروج سيغلقها. هل تريد المتابعة؟')) return;
+    }
     try { await logout(); } catch { /* Clear the local view even if the session has already expired. */ }
     setCurrentUser(null);
     setOrganizations([]);
@@ -781,7 +788,12 @@ export default function App() {
   }, [activeOrganization, activePage, activeTab, accessRetryVersion]);
 
   const setActiveTab = (tab: WorkspaceTab) => {
+    if (activePage === 'Receive' && ['Excel Editor', 'Bridge Sheet'].includes(activeTab) && tab !== activeTab && localSheetDirtyRef.current) {
+      if (!window.confirm('توجد تعديلات في الورقة المحلية لم تُصدَّر. مغادرة التبويب ستغلقها. هل تريد المتابعة؟')) return false;
+      localSheetDirtyRef.current = false;
+    }
     setPageTabs((previous) => ({ ...previous, [activePage]: tab }));
+    return true;
   };
 
   const setActiveSearch = (value: string) => {
@@ -866,7 +878,8 @@ export default function App() {
       [activePage]: { ...previous[activePage], [key]: value },
     }));
   };
-  const pageSource = activePage === 'Receive' && activeTab === 'Bridge Sheet' ? 'Local .bri file · processed in this browser'
+  const pageSource = activePage === 'Receive' && activeTab === 'Excel Editor' ? 'Local XLSX workbook · edited in this browser with Univer'
+    : activePage === 'Receive' && activeTab === 'Bridge Sheet' ? 'Local BRI, CSV or Excel file · indexed in this browser'
     : activePage === 'Communication' ? activeTab === 'Mails' ? 'Local CSV or Excel workbook · processed in this browser' : 'Published organization shipments · database'
     : (activePage === 'Transfer' && ['Miss Scan', 'Time Analysis', 'Removed Seals', 'Seal Logs'].includes(activeTab))
     || (activePage === 'Sort' && activeTab === 'Sorting Volume')
@@ -1009,6 +1022,10 @@ export default function App() {
               aria-label={sidebarCollapsed ? label : undefined}
               title={sidebarCollapsed ? label : undefined}
               onClick={() => {
+                if (label !== activePage && activePage === 'Receive' && ['Excel Editor', 'Bridge Sheet'].includes(activeTab) && localSheetDirtyRef.current) {
+                  if (!window.confirm('توجد تعديلات في الورقة المحلية لم تُصدَّر. مغادرة الصفحة ستغلقها. هل تريد المتابعة؟')) return;
+                  localSheetDirtyRef.current = false;
+                }
                 setActivePage(label);
                 closeMobileNavigation(false);
                 requestAnimationFrame(() => pageHeadingRef.current?.focus());
@@ -1077,8 +1094,10 @@ export default function App() {
             <div className="page-heading-copy">
               <p className="page-eyebrow">{activeOrganization.name}</p>
               <h1 ref={pageHeadingRef} tabIndex={-1}>{activePage}</h1>
-              <p className="page-description">{activePage === 'Receive' && activeTab === 'Bridge Sheet'
-                ? 'Open and edit an indexed BRI block locally, then measure the time to the first interactive cells.'
+              <p className="page-description">{activePage === 'Receive' && activeTab === 'Excel Editor'
+                ? 'Edit local Excel workbooks with formulas, formatting, multiple sheets, and XLSX export.'
+                : activePage === 'Receive' && activeTab === 'Bridge Sheet'
+                ? 'Filter indexed report columns, page through all rows and columns, edit cells, and save a local copy.'
                 : activePage === 'Loading' && activeTab === 'Loading Check'
                 ? 'Validate seal numbers against live Bosta data and record the assigned hub in the local dispatch sheet.'
                 : activePage === 'Communication' && activeTab === 'Smart Sticker No.'
@@ -1100,10 +1119,10 @@ export default function App() {
                       : pageDescriptions[activePage]}</p>
               <div className="page-source-meta">
                 <span><strong>Source</strong> {pageSource}</span>
-                {!['Bridge Sheet', 'Mails', 'Smart Sticker No.', 'Loading Check', 'Miss Scan', 'Sorting Volume', 'Time Analysis', 'Removed Seals', 'Seal Logs', 'Wrong Shipments'].includes(activeTab) && !(activePage === 'Loading' && activeTab === 'mainfest') && <span><strong>Last updated</strong> {formatUpdatedAt(pageUpdatedAt)}</span>}
+                {!['Bridge Sheet', 'Excel Editor', 'Mails', 'Smart Sticker No.', 'Loading Check', 'Miss Scan', 'Sorting Volume', 'Time Analysis', 'Removed Seals', 'Seal Logs', 'Wrong Shipments'].includes(activeTab) && !(activePage === 'Loading' && activeTab === 'mainfest') && <span><strong>Last updated</strong> {formatUpdatedAt(pageUpdatedAt)}</span>}
               </div>
             </div>
-            {['Bridge Sheet', 'Loading Check', 'Miss Scan', 'Sorting Volume', 'Time Analysis', 'Removed Seals', 'Seal Logs', 'Wrong Shipments'].includes(activeTab) || activePage === 'Loading' && (activeTab === 'CARS' || activeTab === 'mainfest') ? null : isOperationsPage && canUploadFiles ? (
+            {['Bridge Sheet', 'Excel Editor', 'Loading Check', 'Miss Scan', 'Sorting Volume', 'Time Analysis', 'Removed Seals', 'Seal Logs', 'Wrong Shipments'].includes(activeTab) || activePage === 'Loading' && (activeTab === 'CARS' || activeTab === 'mainfest') ? null : isOperationsPage && canUploadFiles ? (
               <button type="button" className="btn pri page-primary-action" onClick={() => setIsUploadOpen(true)}>
                 <Upload size={16} /><span>{activePage === 'Receive' ? 'Upload reports' : 'Add source report'}</span>
               </button>
@@ -1136,8 +1155,7 @@ export default function App() {
                   const nextTab = event.key === 'Home' ? tabs[0]
                     : event.key === 'End' ? tabs[tabs.length - 1]
                       : tabs[(position + (event.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
-                  setActiveTab(nextTab);
-                  pageTabRefs.current[nextTab]?.focus();
+                  if (setActiveTab(nextTab)) pageTabRefs.current[nextTab]?.focus();
                 }}
               >
                 {tab}
@@ -1145,7 +1163,7 @@ export default function App() {
             ))}
           </div>
 
-          {activePage !== 'Communication' && !['Bridge Sheet', 'Loading Check', 'Miss Scan', 'Sorting Volume', 'Time Analysis', 'Removed Seals', 'Seal Logs', 'CARS', 'mainfest', 'Wrong Shipments'].includes(activeTab) && !(activePage === 'Receive' && activeTab === 'Sheets') && (
+          {activePage !== 'Communication' && !['Bridge Sheet', 'Excel Editor', 'Loading Check', 'Miss Scan', 'Sorting Volume', 'Time Analysis', 'Removed Seals', 'Seal Logs', 'CARS', 'mainfest', 'Wrong Shipments'].includes(activeTab) && !(activePage === 'Receive' && activeTab === 'Sheets') && (
             <PageFilterPanel
               page={activePage}
               tab={activeTab as 'Sheets' | 'Live'}
@@ -1233,8 +1251,12 @@ export default function App() {
         </div>
       )}
 
-      {activePage === 'Receive' && activeTab === 'Bridge Sheet' ? (
-        <BridgeSheetPage />
+      {activePage === 'Receive' && activeTab === 'Excel Editor' ? (
+        <React.Suspense fallback={<section className="excel-workbook-loading" role="status"><Loader2 size={20} className="animate-spin" /> Loading Excel editor…</section>}>
+          <ExcelWorkbookPage onDirtyChange={handleLocalSheetDirtyChange} />
+        </React.Suspense>
+      ) : activePage === 'Receive' && activeTab === 'Bridge Sheet' ? (
+        <BridgeSheetPage onDirtyChange={handleLocalSheetDirtyChange} />
       ) : activePage === 'Communication' && activeTab === 'Mails' ? (
         <MailsPage />
       ) : activePage === 'Communication' && activeTab === 'Smart Sticker No.' ? (
